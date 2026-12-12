@@ -254,7 +254,7 @@ class DesktopActivity : Activity(), Compositor.Listener {
         w.visibility = if (state.minimised) View.GONE else View.VISIBLE
         w.setIcon(iconFor(tl))
         addTaskButton(w)
-        outline.bringToFront()
+        restackWindows()
         if (focus && !state.minimised) focus(w)
     }
 
@@ -349,6 +349,20 @@ class DesktopActivity : Activity(), Compositor.Listener {
     private fun minWidth() = dp(MIN_WIDTH_DP)
     private fun minHeight(w: DesktopWindowView) = w.titleHeight + dp(MIN_CONTENT_DP)
 
+
+    fun restackWindows() {
+        val ordered = DesktopState.windows.keys
+            .mapNotNull { windows[it] }
+
+        ordered.filter { !it.state.pinned }
+            .forEach { it.bringToFront() }
+
+        ordered.filter { it.state.pinned }
+            .forEach { it.bringToFront() }
+
+        outline.bringToFront()
+    }
+
     fun focus(w: DesktopWindowView?) {
         val old = DesktopState.focused
         if (w == null) {
@@ -362,8 +376,7 @@ class DesktopActivity : Activity(), Compositor.Listener {
             w.visibility = View.VISIBLE
         }
         DesktopState.raise(w.tid)
-        w.bringToFront()
-        outline.bringToFront()
+        restackWindows()
         if (old != w.tid) {
             windows[old]?.setFocusedLook(false)
             if (old != 0) compositor.focus(old, false)
@@ -409,30 +422,79 @@ class DesktopActivity : Activity(), Compositor.Listener {
         w.y = w.state.y.toFloat()
     }
 
-    fun resizeOutline(w: DesktopWindowView, dx: Float, dy: Float) {
+
+    private fun resizeBounds(
+        w: DesktopWindowView,
+        dx: Float,
+        dy: Float,
+        horizontal: Int,
+        vertical: Int
+    ): android.graphics.Rect {
         val s = w.state
+        var left = s.x
+        var top = s.y
+        var right = s.x + s.width
+        var bottom = s.y + s.height
+
+        val minW = minOf(minWidth(), s.width).coerceAtLeast(1)
+        val minH = minOf(minHeight(w), s.height).coerceAtLeast(1)
+
+        if (horizontal < 0)
+            left = (left + dx.roundToInt())
+                .coerceIn(minOf(0, left), right - minW)
+
+        if (horizontal > 0)
+            right = (right + dx.roundToInt())
+                .coerceIn(left + minW, maxOf(right, area.width))
+
+        if (vertical < 0)
+            top = (top + dy.roundToInt())
+                .coerceIn(minOf(0, top), bottom - minH)
+
+        if (vertical > 0)
+            bottom = (bottom + dy.roundToInt())
+                .coerceIn(top + minH, maxOf(bottom, area.height))
+
+        return android.graphics.Rect(left, top, right, bottom)
+    }
+
+    fun resizeOutline(
+        w: DesktopWindowView,
+        dx: Float,
+        dy: Float,
+        horizontal: Int = 1,
+        vertical: Int = 1
+    ) {
+        val r = resizeBounds(w, dx, dy, horizontal, vertical)
         val p = outline.layoutParams as FrameLayout.LayoutParams
-        p.width = newWidth(w, dx)
-        p.height = newHeight(w, dy)
+        p.width = r.width()
+        p.height = r.height()
         outline.layoutParams = p
-        outline.x = s.x.toFloat()
-        outline.y = s.y.toFloat()
+        outline.x = r.left.toFloat()
+        outline.y = r.top.toFloat()
         outline.visibility = View.VISIBLE
         outline.bringToFront()
     }
 
-    fun resizeEnd(w: DesktopWindowView, dx: Float, dy: Float) {
+    fun cancelResize() {
         outline.visibility = View.GONE
-        w.state.width = newWidth(w, dx)
-        w.state.height = newHeight(w, dy)
-        applyGeometry(w)
     }
 
-    private fun newWidth(w: DesktopWindowView, dx: Float) =
-        (w.state.width + dx).roundToInt().coerceIn(minWidth(), (area.width - w.state.x).coerceAtLeast(minWidth()))
-
-    private fun newHeight(w: DesktopWindowView, dy: Float) =
-        (w.state.height + dy).roundToInt().coerceIn(minHeight(w), (area.height - w.state.y).coerceAtLeast(minHeight(w)))
+    fun resizeEnd(
+        w: DesktopWindowView,
+        dx: Float,
+        dy: Float,
+        horizontal: Int = 1,
+        vertical: Int = 1
+    ) {
+        cancelResize()
+        val r = resizeBounds(w, dx, dy, horizontal, vertical)
+        w.state.x = r.left
+        w.state.y = r.top
+        w.state.width = r.width()
+        w.state.height = r.height()
+        applyGeometry(w)
+    }
 
     /* Task bar */
 

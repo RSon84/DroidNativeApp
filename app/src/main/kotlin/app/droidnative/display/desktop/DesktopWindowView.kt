@@ -59,7 +59,7 @@ class DesktopWindowView(
     private val maximiseButton = button(R.drawable.ic_win_maximise, R.string.window_maximise) { desk.toggleMaximise(this) }
     val content = ContentView(desk)
     private val cursor = ImageView(desk)
-    private val grip = ImageView(desk)
+    private val resizeHandles = ArrayList<View>()
     val input: ToplevelInput
     private var surface: Surface? = null
     private var bufferW = 0
@@ -84,6 +84,21 @@ class DesktopWindowView(
         title.ellipsize = TextUtils.TruncateAt.END
         titleBar.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         titleBar.addView(button(R.drawable.ic_win_minimise, R.string.window_minimise) { desk.minimise(this) })
+
+
+        alpha = state.opacity
+        val optionsButton = TextView(desk).apply {
+            text = "◐"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(COLOR_TEXT)
+            contentDescription = "Window options"
+            setOnClickListener {
+                showWindowOptions()
+            }
+        }
+        titleBar.addView(optionsButton,
+            LinearLayout.LayoutParams(titleHeight, titleHeight))
         titleBar.addView(maximiseButton)
         titleBar.addView(button(R.drawable.ic_win_close, R.string.window_close) { compositor.close(tid) })
         titleBar.setOnTouchListener(TitleDrag())
@@ -104,11 +119,13 @@ class DesktopWindowView(
         column.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
-        val gripSize = (GRIP_DP * density).roundToInt()
-        grip.setImageResource(R.drawable.ic_win_grip)
-        grip.setOnTouchListener(GripDrag())
-        addView(grip, LayoutParams(gripSize, gripSize, Gravity.BOTTOM or Gravity.END))
 
+        for (horizontal in -1..1) {
+            for (vertical in -1..1) {
+                if (horizontal != 0 || vertical != 0)
+                    addResizeHandle(horizontal, vertical)
+            }
+        }
         input = ToplevelInput(compositor, tid, content, cursor, settings, { renderScale }) { desk.showKeyboard(this, it) }
         input.touch.locked = compositor.pointerLocked.contains(tid)
         settings.overlay?.let { OverlayStore(desk).get(it) }?.let { layout ->
@@ -119,6 +136,66 @@ class DesktopWindowView(
         content.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> input.touch.clampCursor() }
         updateTitle()
         setFocusedLook(false)
+    }
+
+
+    private fun showWindowOptions() {
+        val panel = LinearLayout(desk).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * density).roundToInt()
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val label = TextView(desk)
+        label.text = "Opacity: " +
+            (state.opacity * 100).roundToInt() + "%"
+
+        val slider = android.widget.SeekBar(desk).apply {
+            max = 90
+            progress = ((state.opacity * 100).roundToInt() - 10)
+                .coerceIn(0, 90)
+
+            setOnSeekBarChangeListener(
+                object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(
+                        bar: android.widget.SeekBar?,
+                        progress: Int,
+                        fromUser: Boolean
+                    ) {
+                        state.opacity = (progress + 10) / 100f
+                        this@DesktopWindowView.alpha = state.opacity
+                        label.text = "Opacity: " + (progress + 10) + "%"
+                    }
+
+                    override fun onStartTrackingTouch(
+                        bar: android.widget.SeekBar?
+                    ) {}
+
+                    override fun onStopTrackingTouch(
+                        bar: android.widget.SeekBar?
+                    ) {}
+                }
+            )
+        }
+
+        val pin = android.widget.CheckBox(desk).apply {
+            text = "Always on top"
+            isChecked = state.pinned
+            setOnCheckedChangeListener { _, checked ->
+                state.pinned = checked
+                desk.restackWindows()
+            }
+        }
+
+        panel.addView(label)
+        panel.addView(slider)
+        panel.addView(pin)
+
+        android.app.AlertDialog.Builder(desk)
+            .setTitle("Window options")
+            .setView(panel)
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     fun updateTitle() {
@@ -136,7 +213,73 @@ class DesktopWindowView(
 
     fun setMaximisedLook(maximised: Boolean) {
         maximiseButton.setImageResource(if (maximised) R.drawable.ic_win_restore else R.drawable.ic_win_maximise)
-        grip.visibility = if (maximised) View.GONE else View.VISIBLE
+        for (handle in resizeHandles)
+            handle.visibility =
+                if (maximised) View.GONE else View.VISIBLE
+    }
+
+
+    private fun addResizeHandle(horizontal: Int, vertical: Int) {
+        val edge = (5 * density).roundToInt().coerceAtLeast(1)
+        val corner = (16 * density).roundToInt().coerceAtLeast(1)
+
+        val handle = if (horizontal == 1 && vertical == 1) {
+            ImageView(desk).apply {
+                setImageResource(R.drawable.ic_win_grip)
+            }
+        } else View(desk)
+
+        val width = when {
+            horizontal == 0 -> LayoutParams.MATCH_PARENT
+            vertical == 0 -> edge
+            else -> corner
+        }
+
+        val height = when {
+            vertical == 0 -> LayoutParams.MATCH_PARENT
+            horizontal == 0 -> edge
+            else -> corner
+        }
+
+        val gx = when (horizontal) {
+            -1 -> Gravity.LEFT
+            1 -> Gravity.RIGHT
+            else -> Gravity.CENTER_HORIZONTAL
+        }
+
+        val gy = when (vertical) {
+            -1 -> Gravity.TOP
+            1 -> Gravity.BOTTOM
+            else -> Gravity.CENTER_VERTICAL
+        }
+
+        val params = LayoutParams(width, height, gx or gy)
+
+        if (horizontal == 0) {
+            params.leftMargin = corner
+            params.rightMargin = corner
+        }
+
+        if (vertical == 0) {
+            params.topMargin = corner
+            params.bottomMargin = corner
+        }
+
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            val type = when {
+                horizontal == 0 -> 1015
+                vertical == 0 -> 1014
+                horizontal == vertical -> 1017
+                else -> 1016
+            }
+
+            handle.pointerIcon =
+                android.view.PointerIcon.getSystemIcon(desk, type)
+        }
+
+        handle.setOnTouchListener(GripDrag(horizontal, vertical))
+        resizeHandles.add(handle)
+        addView(handle, params)
     }
 
     private fun button(iconRes: Int, label: Int, action: () -> Unit) = ImageButton(desk).apply {
@@ -326,7 +469,10 @@ class DesktopWindowView(
 
     // The grip shows an outline while dragging; the window takes its size
     // at the end, so the program is not reconfigured on every move
-    private inner class GripDrag : OnTouchListener {
+    private inner class GripDrag(
+        private val horizontal: Int,
+        private val vertical: Int
+    ) : OnTouchListener {
         private var startX = 0f
         private var startY = 0f
 
@@ -336,11 +482,11 @@ class DesktopWindowView(
                 MotionEvent.ACTION_DOWN -> {
                     desk.focus(this@DesktopWindowView)
                     startX = e.rawX; startY = e.rawY
-                    desk.resizeOutline(this@DesktopWindowView, 0f, 0f)
+                    desk.resizeOutline(this@DesktopWindowView, 0f, 0f, horizontal, vertical)
                 }
-                MotionEvent.ACTION_MOVE -> desk.resizeOutline(this@DesktopWindowView, e.rawX - startX, e.rawY - startY)
-                MotionEvent.ACTION_UP -> desk.resizeEnd(this@DesktopWindowView, e.rawX - startX, e.rawY - startY)
-                MotionEvent.ACTION_CANCEL -> desk.resizeEnd(this@DesktopWindowView, 0f, 0f)
+                MotionEvent.ACTION_MOVE -> desk.resizeOutline(this@DesktopWindowView, e.rawX - startX, e.rawY - startY, horizontal, vertical)
+                MotionEvent.ACTION_UP -> desk.resizeEnd(this@DesktopWindowView, e.rawX - startX, e.rawY - startY, horizontal, vertical)
+                MotionEvent.ACTION_CANCEL -> desk.cancelResize()
             }
             return true
         }

@@ -80,6 +80,8 @@ object DesktopState {
         var height = 0
         var minimised = false
         var maximised = false
+        var opacity = 1f
+        var pinned = false
         var placed = false            // got a position (DesktopActivity.place)
     }
 
@@ -107,5 +109,9 @@ object DesktopState {
 
     /** Topmost window that is not minimised, 0 if none. */
     fun topVisible(except: Int = 0): Int =
-        windows.values.lastOrNull { !it.minimised && it.id != except }?.id ?: 0
+        windows.values.lastOrNull {
+            it.pinned && !it.minimised && it.id != except
+        }?.id ?: windows.values.lastOrNull {
+            !it.minimised && it.id != except
+        }?.id ?: 0
 }
