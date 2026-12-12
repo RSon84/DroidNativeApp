@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">DroidNative</string>
+    <string name="app_name">DroidNative Custom</string>
     <string name="channel_env">Linux environment</string>
     <string name="channel_windows">Linux windows</string>
     <string name="window_opened">%1$s opened a window</string>
