@@ -15,6 +15,18 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+        
+      - name: Verify custom modifications
+        run: |
+          DIR=app/src/main/kotlin/app/droidnative/display/desktop
+          grep -n 'fun showWindowOptions' "$DIR/DesktopWindowView.kt"
+          grep -n 'fun addResizeHandle' "$DIR/DesktopWindowView.kt"
+          grep -n 'fun restackWindows' "$DIR/DesktopActivity.kt"
+          grep -n 'var opacity' "$DIR/DesktopMode.kt"
+          grep -n 'var pinned' "$DIR/DesktopMode.kt"
+          echo "Custom modifications verified successfully"
+
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
