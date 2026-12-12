@@ -65,6 +65,17 @@ jobs:
           sed -i 's/applicationId = "app.droidnative"/applicationId = "app.droidnative.custom"/' app/build.gradle.kts
           grep -F 'applicationId = "app.droidnative.custom"' app/build.gradle.kts
 
+      - name: Verify custom source code
+        run: |
+          set -e
+          DIR=app/src/main/kotlin/app/droidnative/display/desktop
+          grep -n "showWindowOptions" "$DIR/DesktopWindowView.kt"
+          grep -n "addResizeHandle" "$DIR/DesktopWindowView.kt"
+          grep -n "restackWindows" "$DIR/DesktopActivity.kt"
+          grep -n "var opacity" "$DIR/DesktopMode.kt"
+          grep -n "var pinned" "$DIR/DesktopMode.kt"
+          grep -n "DroidNative Custom" app/src/main/res/values/strings.xml
+          
       - name: Build native libraries
         run: bash native-host/build.sh
 
